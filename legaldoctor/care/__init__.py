@@ -47,6 +47,7 @@ def save(plan: dict[str, Any]) -> None:
 
 
 def load(token: str) -> dict[str, Any]:
+    maybe_sweep()
     p = _path(token)
     if not p.exists():
         raise KeyError("케어 기록이 없거나 보관 기간이 지났어요")
@@ -62,6 +63,19 @@ def delete(token: str) -> bool:
     existed = p.exists()
     p.unlink(missing_ok=True)
     return existed
+
+
+_last_sweep = 0.0
+
+
+def maybe_sweep(every: float = 86400) -> int:
+    """보관 기간이 지난 케어 기록을 하루에 한 번 지운다(아무도 다시 열지 않는 기록도 남지 않게)"""
+    global _last_sweep
+    now = time.time()
+    if now - _last_sweep < every:
+        return 0
+    _last_sweep = now
+    return sweep()
 
 
 def sweep() -> int:

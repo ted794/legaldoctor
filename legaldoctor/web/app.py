@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import logging
+import os
 import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -34,8 +36,25 @@ from legaldoctor.liner import LinerModel
 STATIC = Path(__file__).parent / "static"
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 MAX_FILES = 10  # 한 번에 올리는 파일 수
+# 메모리에 쌓이는 양의 상한(자동 요청이 반복돼도 서버 메모리가 끝없이 늘지 않게). 보통 이용에서는 닿지 않는 값
+MAX_SESSIONS = 2000  # 동시에 두는 세션 수(화면을 열 때마다 하나씩 생김). 넘으면 오래된 것부터 지움
+MAX_STORED_CHARS = 300_000_000  # 모든 세션이 쌓아 둔 자료(글·그림 base64)의 글자 수 합. 넘으면 오래된 세션부터 지움
+MAX_CHECKUP_JOBS = 300  # 동시에 두는 검진 기록 수. 넘으면 오래된 것부터 지움
+MAX_SESSION_MATERIALS = 300  # 세션 하나에 쌓는 자료 조각 수
+MAX_SESSION_IMAGES = 30  # 세션 하나에 쌓는 그림 수(모델에는 한 번에 10장까지만 보냄)
+MAX_TEXT_CHARS = 100_000  # 직접 입력 글·검진 본문으로 받아 두는 글자 수(모델에는 이보다 훨씬 적게 보냄)
+MAX_ANSWER_CHARS = 2000  # 스무고개 답 하나의 글자 수
 
-app = FastAPI(title="스타트업 리걸닥터")
+log = logging.getLogger("legaldoctor.web")
+
+# API 문서(/docs, /redoc, /openapi.json)는 운영에서 끔. 로컬 개발에서 보려면 LD_DOCS=1
+_DOCS = os.getenv("LD_DOCS", "0").strip() == "1"
+app = FastAPI(
+    title="스타트업 리걸닥터",
+    docs_url="/docs" if _DOCS else None,
+    redoc_url="/redoc" if _DOCS else None,
+    openapi_url="/openapi.json" if _DOCS else None,
+)
 
 # 보안 헤더 ------------------------------------------------------------------
 # 화면과 결과 문서는 스크립트·스타일을 문서 안에 두므로 'unsafe-inline'을 허용하되, 외부 출처의 스크립트·연결·플러그인은 막는다.
@@ -78,7 +97,6 @@ import base64
 import hashlib
 import json
 import re
-import os
 import threading
 import time
 from collections import deque
@@ -130,15 +148,15 @@ def _watch_heavy(now: float, ip: str, ip_count: int) -> None:
     _trim(_recent_heavy, now, WATCH_WINDOW)
     n = len(_recent_heavy)
     if ALERT_HEAVY_10MIN and n >= ALERT_HEAVY_10MIN:
-        alert.notify("heavy", f"분석·검진 요청이 10분 동안 {n}건으로 몰림(Liner 비용 약 ${n * COST_PER_HEAVY:.0f} 추정). 오늘 누적 {len(_daily)}건"
+        alert.notify("heavy", f"유료 호출(분석·검진·케어·자료 읽기·상담)이 10분 동안 {n}건으로 몰림(Liner 비용 약 ${n * COST_PER_HEAVY:.0f} 추정). 오늘 누적 {len(_daily)}건"
                               + (f", 하루 상한 {DAILY_HEAVY}건" if DAILY_HEAVY else ", 하루 상한 꺼짐"))
     if ALERT_IP_HOUR and ip_count >= ALERT_IP_HOUR:
-        alert.notify(f"ip:{ip}", f"한 IP({alert.mask_ip(ip)})가 한 시간에 분석·검진을 {ip_count}건 요청함" + ("" if LIMITS["heavy"] else ". IP별 한도가 꺼져 있어 막지 못함"))
+        alert.notify(f"ip:{ip}", f"한 IP({alert.mask_ip(ip)})가 한 시간에 유료 호출을 {ip_count}건 요청함" + ("" if LIMITS["heavy"] else ". IP별 한도가 꺼져 있어 막지 못함"))
     n_day = len(_daily)
     step = max((x for x in ALERT_DAILY_STEPS if n_day >= x), default=0)
     if step:  # 단계마다 하루에 한 번만 알림(가장 높은 단계 하나만)
         users = len({i for _, i in _daily_ips})
-        alert.notify(f"day:{step}", f"최근 24시간 분석·검진·케어가 {n_day}건({step}건 단계를 넘음), 이용한 IP {users}곳, Liner 비용 약 ${n_day * COST_PER_HEAVY:.0f} 추정"
+        alert.notify(f"day:{step}", f"최근 24시간 분석·검진·케어 등 유료 호출이 {n_day}건({step}건 단계를 넘음), 이용한 IP {users}곳, Liner 비용 약 ${n_day * COST_PER_HEAVY:.0f} 추정"
                                     + (f", 하루 상한 {DAILY_HEAVY}건" if DAILY_HEAVY else ", 하루 상한 꺼짐"), cooldown=20 * 3600)
     if DAILY_HEAVY and len(_daily) >= DAILY_HEAVY * 0.8:
         alert.notify("daily80", f"오늘 분석·검진이 하루 상한의 80%를 넘음({len(_daily)}/{DAILY_HEAVY}건)", cooldown=6 * 3600)
@@ -148,7 +166,11 @@ def _client_ip(request: Request) -> str:
     return request.headers.get("x-real-ip") or (request.client.host if request.client else "-")
 
 
-def rate_limit(kind: str):
+def rate_limit(kind: str, paid: bool = False):
+    """kind: IP별 시간당 한도 종류. paid: Liner를 부르는 요청이면 True(heavy·care는 늘 True).
+    paid 요청은 서버 전체 하루 상한(LD_HEAVY_PER_DAY)과 유료 호출 급증 알림에 함께 센다"""
+    paid = paid or kind in ("heavy", "care")
+
     def dep(request: Request) -> None:
         now = time.time()
         key = (kind, _client_ip(request))
@@ -163,7 +185,7 @@ def rate_limit(kind: str):
                     429,
                     f"{_KIND_NAME[kind]}은 한 시간에 {LIMITS[kind]}번까지예요. 약 {wait}분 뒤에 다시 시도해 주세요",
                 )
-            if kind in ("heavy", "care"):
+            if paid:
                 while _daily and now - _daily[0] > 86400:
                     _daily.popleft()
                 if DAILY_HEAVY and len(_daily) >= DAILY_HEAVY:
@@ -177,19 +199,19 @@ def rate_limit(kind: str):
                 while _daily_ips and now - _daily_ips[0][0] > 86400:
                     _daily_ips.popleft()
             q.append(now)
-            if kind in ("heavy", "care"):
+            if paid:
                 _watch_heavy(now, key[1], len(q))
 
     return Depends(dep)
 
 
-def rate_refund(kind: str, request: Request) -> None:
+def rate_refund(kind: str, request: Request, paid: bool = False) -> None:
     """방금 센 요청 한 건을 되돌린다(외부 호출 없이 끝난 요청은 한도와 급증 알림에 넣지 않음)"""
     with _rl_lock:
         q = _hits.get((kind, _client_ip(request)))
         if q:
             q.pop()
-        if kind in ("heavy", "care"):
+        if paid or kind in ("heavy", "care"):
             for d in (_daily, _recent_heavy, _daily_ips):
                 if d:
                     d.pop()
@@ -557,8 +579,9 @@ def cause_news(no: int) -> dict[str, Any]:
         return {**refresh_news(no), "stale": False}
     except HTTPException:
         raise
-    except Exception as e:  # noqa: BLE001
-        raise HTTPException(502, f"Liner Search에서 답을 받지 못했어요. 잠시 뒤 다시 시도해 주세요({str(e)[:80]})")
+    except Exception:  # noqa: BLE001
+        log.warning("최신 동향 검색 실패(사인 %s)", no, exc_info=True)
+        raise HTTPException(502, "Liner Search에서 답을 받지 못했어요. 잠시 뒤 다시 시도해 주세요")
 
 
 @app.get("/api/info")
@@ -572,6 +595,16 @@ def create_session() -> dict[str, str]:
     now = time.time()
     for k in [k for k, s in SESSIONS.items() if now - s.created > 6 * 3600]:
         SESSIONS.pop(k, None)  # 세션(입력 자료·결과물)은 메모리에 6시간만 둠
+    while len(SESSIONS) >= MAX_SESSIONS:  # 상한을 넘으면 가장 오래된 세션부터 지움(dict는 만든 순서를 지킴)
+        old = SESSIONS.pop(next(iter(SESSIONS)))
+        if old.job:
+            old.job["cancel"] = True
+    try:
+        from legaldoctor import care
+
+        care.maybe_sweep()  # 보관 기간이 지난 케어 기록을 하루 한 번 지움
+    except Exception:  # noqa: BLE001
+        log.warning("케어 기록 정리 실패", exc_info=True)
     sid = secrets.token_urlsafe(18)
     SESSIONS[sid] = Session(interview=Interview(model=model()))
     return {"id": sid}
@@ -582,9 +615,10 @@ def read_session(sid: str) -> dict[str, Any]:
     return profile_view(get(sid))
 
 
-@app.post("/api/sessions/{sid}/materials", dependencies=[rate_limit("light")])
+@app.post("/api/sessions/{sid}/materials", dependencies=[rate_limit("light", paid=True)])
 async def add_materials(
     sid: str,
+    request: Request,
     text: str = Form(""),
     drawing: str = Form(""),
     files: list[UploadFile] = File(default=[]),
@@ -597,7 +631,7 @@ async def add_materials(
     demo, first = "", not s.materials
     s.demo = ""  # 자료가 더해지면 미리 분석한 결과와 달라질 수 있음
     if text.strip():
-        new.append(from_text(text, name=f"직접 입력 {sum(m.kind == 'text' for m in s.materials) + 1}"))
+        new.append(from_text(text[:MAX_TEXT_CHARS], name=f"직접 입력 {sum(m.kind == 'text' for m in s.materials) + 1}"))
     if drawing:
         s.drawings += 1
         new.append(from_data_url(drawing, name=f"그림 {s.drawings}"))
@@ -614,28 +648,71 @@ async def add_materials(
             skipped.append(str(e))
         except Exception:  # noqa: BLE001  암호가 걸렸거나 손상된 파일
             skipped.append(f"{f.filename}: 파일을 열지 못함(암호가 걸렸거나 손상된 파일일 수 있음). PDF로 다시 저장해 올려 주세요")
+    new, over = _fit_session(s, new)
+    if over:
+        skipped.append(over)
     read = {"text_pages": sum(1 for m in new if not m.is_image and m.text), "image_pages": sum(1 for m in new if m.is_image)}
     if not new:
+        rate_refund("light", request, paid=True)  # 모델을 부르지 않았음
         return profile_view(s, skipped=skipped, rejected=[], read=read, error="올린 자료에서 읽을 내용을 찾지 못했어요" if files else "")
     s.materials += new
+    _trim_store(keep=s)
     try:
         _, rejected = await run_in_threadpool(extract_profile, model(), new, s.profile)
-    except Exception as e:  # noqa: BLE001  모델 호출 실패를 화면에 알린다
-        return profile_view(s, skipped=skipped, rejected=[], read=read, error=f"자료는 받았지만 사업 모델을 정리하지 못했어요. 잠시 뒤 다시 시도하거나 글로 2~3줄 설명해 주세요({str(e)[:80]})")
+    except Exception:  # noqa: BLE001  모델 호출 실패를 화면에 알린다(자세한 내용은 서버 로그에만)
+        log.warning("사업 모델 정리 실패", exc_info=True)
+        return profile_view(s, skipped=skipped, rejected=[], read=read, error="자료는 받았지만 사업 모델을 정리하지 못했어요. 잠시 뒤 다시 시도하거나 글로 2~3줄 설명해 주세요")
     s.demo = demo
     return profile_view(s, skipped=skipped, rejected=rejected, read=read)
+
+
+def _stored_chars(s: Session) -> int:
+    return sum(len(m.text or "") + len(m.image_b64 or "") for m in s.materials)
+
+
+def _trim_store(keep: Session) -> None:
+    """모든 세션이 쌓아 둔 자료의 합이 상한을 넘으면 오래된 세션부터 지운다(지금 쓰는 세션은 남김)"""
+    total = sum(_stored_chars(x) for x in SESSIONS.values())
+    for k in list(SESSIONS):
+        if total <= MAX_STORED_CHARS:
+            break
+        x = SESSIONS[k]
+        if x is keep or not x.materials:
+            continue
+        total -= _stored_chars(x)
+        SESSIONS.pop(k, None)
+        if x.job:
+            x.job["cancel"] = True
+
+
+def _fit_session(s: Session, new: list[Material]) -> tuple[list[Material], str]:
+    """세션에 쌓는 자료 조각·그림 수를 상한 안으로 줄인다. 넘친 것이 있으면 안내 문구를 돌려줌"""
+    room = MAX_SESSION_MATERIALS - len(s.materials)
+    img_room = MAX_SESSION_IMAGES - sum(1 for m in s.materials if m.is_image)
+    kept: list[Material] = []
+    for m in new:
+        if len(kept) >= room:
+            break
+        if m.is_image:
+            if img_room <= 0:
+                continue
+            img_room -= 1
+        kept.append(m)
+    if len(kept) == len(new):
+        return new, ""
+    return kept, f"자료가 너무 많아 {len(new) - len(kept)}개 조각은 읽지 않았어요. 필요한 부분만 골라 올려 주세요"
 
 
 class AnswerIn(BaseModel):
     answer: str | None = None
 
 
-@app.post("/api/sessions/{sid}/interview", dependencies=[rate_limit("light")])
+@app.post("/api/sessions/{sid}/interview", dependencies=[rate_limit("light", paid=True)])
 def interview_step(sid: str, body: AnswerIn) -> dict[str, Any]:
     s = get(sid)
     if body.answer:
         s.demo = ""
-    q = s.interview.step(body.answer)
+    q = s.interview.step(body.answer[:MAX_ANSWER_CHARS] if body.answer else body.answer)
     return profile_view(s, question=q.__dict__ if q else None)
 
 
@@ -731,9 +808,10 @@ def _run_analysis(s: Session) -> None:
     except _Cancelled:
         job["status"] = "cancelled"
         _log(job, "중단했어요")
-    except Exception as e:  # noqa: BLE001
+    except Exception:  # noqa: BLE001
+        log.warning("규제 분석 실패", exc_info=True)
         job["status"] = "error"
-        job["error"] = f"분석 중 문제가 생겼어요. 잠시 뒤 다시 시도해 주세요({str(e)[:120]})"
+        job["error"] = "분석 중 문제가 생겼어요. 잠시 뒤 다시 시도해 주세요"
     finally:
         job["ended"] = time.time()
 
@@ -828,6 +906,8 @@ def _sweep() -> None:
     now = time.time()
     for k in [k for k, j in CHECKUP_JOBS.items() if now - (j.get("ended") or j["started"]) > JOB_TTL]:
         CHECKUP_JOBS.pop(k, None)
+    while len(CHECKUP_JOBS) >= MAX_CHECKUP_JOBS:  # 상한을 넘으면 가장 오래된 기록부터 지움
+        CHECKUP_JOBS.pop(next(iter(CHECKUP_JOBS)))["cancel"] = True
 
 
 def _log(job: dict[str, Any], text: str) -> None:
@@ -957,8 +1037,9 @@ def _extract_job(cid: str, module_key: str, body: str) -> None:
         hi = sum(1 for i in items if _item_view(i, m)["expected_risk"] == "높음")
         _log(job, f"검진할 항목 {len(items)}개를 찾았어요(위험도 높은 범주 {hi}개). 검진할 항목을 골라 주세요")
         job["status"] = "select"
-    except Exception as e:  # noqa: BLE001
-        job.update(status="error", error=f"조항을 뽑지 못했어요. 잠시 뒤 다시 시도해 주세요({str(e)[:120]})")
+    except Exception:  # noqa: BLE001
+        log.warning("검진 조항 뽑기 실패", exc_info=True)
+        job.update(status="error", error="조항을 뽑지 못했어요. 잠시 뒤 다시 시도해 주세요")
     finally:
         job["timings"] = {"extract": time.perf_counter() - t0}
         job["ended"] = time.time()
@@ -1001,15 +1082,16 @@ def _check_job(cid: str, ids: list[str]) -> None:
             _log(job, "검진을 마쳤어요" + (f". 남은 항목 {left}개도 이어서 고를 수 있어요" if left else ""))
             job["status"] = "done"
             threading.Thread(target=_enrich_cases, args=(cid,), daemon=True).start()
-    except Exception as e:  # noqa: BLE001
-        job.update(status="error", error=f"검진 중 문제가 생겼어요. 잠시 뒤 다시 시도해 주세요({str(e)[:120]})")
+    except Exception:  # noqa: BLE001
+        log.warning("검진 실패", exc_info=True)
+        job.update(status="error", error="검진 중 문제가 생겼어요. 잠시 뒤 다시 시도해 주세요")
     finally:
         job["ended"] = time.time()
         metrics.record("checkup", {"extract": job.get("timings", {}).get("extract", 0), "check": time.perf_counter() - t0}, before,
                        module=m.key, items=len(targets), status=job["status"])
 
 
-@app.post("/api/checkup", dependencies=[rate_limit("light")])
+@app.post("/api/checkup", dependencies=[rate_limit("light", paid=True)])
 async def checkup(module: str = Form(...), text: str = Form(""), files: list[UploadFile] = File(default=[])) -> dict[str, Any]:
     """① 조항 뽑기를 시작한다. 결과(항목 목록)는 GET /api/checkup/{id}/status"""
     from legaldoctor.checkup import MODULES
@@ -1028,7 +1110,7 @@ async def checkup(module: str = Form(...), text: str = Form(""), files: list[Upl
             skipped.append(str(e))
         except Exception:  # noqa: BLE001
             skipped.append(f"{f.filename}: 파일을 열지 못함(암호가 걸렸거나 손상된 파일일 수 있음)")
-    body = "\n".join(t for t in texts if t.strip()).strip()
+    body = "\n".join(t for t in texts if t.strip()).strip()[:MAX_TEXT_CHARS]  # 모델에는 앞 20,000자만 보냄
     if not body:
         raise HTTPException(400, "계약서나 설명을 넣어 주세요" + (f" ({' / '.join(skipped)})" if skipped else ""))
     _sweep()
@@ -1105,6 +1187,12 @@ _TOOLS_CSS = """.ldtools{position:fixed;top:12px;right:12px;display:flex;gap:6px
 @media (max-width:600px){.ldtools span{display:none}}"""
 
 
+# 결과표·보고서 주소에는 비밀 id가 들어 있음. 브라우저 인쇄의 기본 머리글·바닥글에 주소가 찍히므로 끄도록 안내(화면에만 보임)
+PRINT_NOTE = ('<div class="ldprint">인쇄하거나 PDF로 저장할 때는 인쇄 창의 「머리글과 바닥글」을 꺼 주세요. '
+              '켜 두면 이 페이지 주소(비밀 링크)가 종이에 찍혀요</div>')
+PRINT_NOTE_CSS = ".ldprint{margin:56px auto 10px;max-width:1080px;color:#555;font-size:12.5px}.ldprint+.ldcare,.ldcare+.ldprint{margin-top:0}@media print{.ldprint{display:none}}"
+
+
 def _checkup_filename(job: dict[str, Any]) -> str:
     title = job["module"].title.replace(" ", "")
     return f"리걸닥터_{title}_{time.strftime('%Y%m%d')}"
@@ -1128,13 +1216,14 @@ def checkup_page(cid: str) -> HTMLResponse:
         f'<script>function ldPdf(){{var t=document.title;document.title={json.dumps(name)};window.print();setTimeout(function(){{document.title=t}},1000)}}</script>'
     )
     tools += (f'<div class="ldcare">다음 단계 · <b>리걸닥터 케어</b>: 이 결과로 실행 계획을 만들고 재검진·상담으로 이어 관리해요 '
-              f'<a href="../../?carefrom={cid}">케어 프로그램 고르기 →</a></div>')
+              f'<a href="../../#carefrom={cid}">케어 프로그램 고르기 →</a></div>')
+    tools += PRINT_NOTE
     if job.get("enrich") == "running":
         tools += (
             '<div class="ldenrich">Liner Search로 위험 높은 항목의 실제 판례·처분 사례를 찾고 있어요. 끝나면 아래에 자동으로 더해져요</div>'
             f'<script>(function p(){{fetch("{cid}/status").then(function(r){{return r.json()}}).then(function(j){{if(j.enrich==="running")setTimeout(p,4000);else location.reload()}}).catch(function(){{}})}})()</script>'
         )
-    html = _checkup_html_for(job).replace("</style>", _TOOLS_CSS + ".ldcare{margin:56px auto 10px;max-width:1080px;background:#fbeff1;color:#A51C30;border:1px solid #A51C30;border-radius:10px;padding:8px 12px;font-size:13.5px}.ldcare a{color:#A51C30;font-weight:800}@media print{.ldcare{display:none}}.ldenrich{margin:0 auto 10px;max-width:1080px;background:#eef6ff;color:#1864ab;border-radius:10px;padding:8px 12px;font-size:13px}@media print{.ldenrich{display:none}}</style>", 1).replace("<body>", "<body>" + tools, 1)
+    html = _checkup_html_for(job).replace("</style>", _TOOLS_CSS + PRINT_NOTE_CSS + ".ldcare{margin:56px auto 10px;max-width:1080px;background:#fbeff1;color:#A51C30;border:1px solid #A51C30;border-radius:10px;padding:8px 12px;font-size:13.5px}.ldcare a{color:#A51C30;font-weight:800}@media print{.ldcare{display:none}}.ldenrich{margin:0 auto 10px;max-width:1080px;background:#eef6ff;color:#1864ab;border-radius:10px;padding:8px 12px;font-size:13px}@media print{.ldenrich{display:none}}</style>", 1).replace("<body>", "<body>" + tools, 1)
     return HTMLResponse(html)
 
 

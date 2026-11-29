@@ -33,6 +33,7 @@ MAX_SLIDES = 300
 MAX_IMAGE_PIXELS = 40_000_000  # 약 6300x6300
 MAX_ZIP_BYTES = 200 * 1024 * 1024  # 압축을 푼 크기 합(docx·pptx·hwpx는 zip 구조)
 MAX_ZIP_ENTRIES = 5000
+MAX_CHUNKS_PER_FILE = 50  # 글 파일 하나에서 만드는 조각 수(조각 하나 6,000자, 약 30만 자). 넘는 뒷부분은 읽지 않음
 
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
 DOC_EXT = {".pdf", ".pptx", ".docx", ".hwpx", ".txt", ".md"}
@@ -174,7 +175,7 @@ def _chunks(text: str, fname: str) -> list[Material]:
     if not text:
         return []
     size = MAX_TEXT_PER_MATERIAL
-    pieces = [text[i : i + size] for i in range(0, len(text), size)]
+    pieces = [text[i : i + size] for i in range(0, min(len(text), size * MAX_CHUNKS_PER_FILE), size)]
     if len(pieces) == 1:
         return [Material(kind="document", name=fname, text=_clip(pieces[0]))]
     return [Material(kind="document", name=f"{fname} {k}부분", text=_clip(p)) for k, p in enumerate(pieces, 1)]

@@ -10,7 +10,8 @@ Group=legaldoctor
 WorkingDirectory=/srv/legaldoctor
 EnvironmentFile=/srv/legaldoctor/.env
 # 세션을 메모리에 두므로 워커는 하나. 127.0.0.1에만 엶(앞단 nginx가 연결)
-ExecStart=/srv/legaldoctor/.venv/bin/uvicorn legaldoctor.web.app:app --host 127.0.0.1 --port 8100 --workers 1 --proxy-headers --no-server-header
+# 접속 기록은 끔: 주소에 케어·검진 비밀 id가 들어가므로 앱 기록(journald)에 남기지 않음. 접속 기록은 id를 가리는 nginx 기록만 씀
+ExecStart=/srv/legaldoctor/.venv/bin/uvicorn legaldoctor.web.app:app --host 127.0.0.1 --port 8100 --workers 1 --proxy-headers --no-server-header --no-access-log
 Restart=always
 RestartSec=3
 # 메모리를 다 쓰더라도 이 서비스만 다시 뜨고 같은 서버의 다른 서비스는 영향받지 않게

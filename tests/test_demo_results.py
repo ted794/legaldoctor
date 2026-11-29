@@ -109,11 +109,14 @@ def test_precomputed_does_not_count_toward_limits(client, monkeypatch):
         q.clear()
     h = {"x-real-ip": "203.0.113.50"}
     for _ in range(5):
-        sid = _session(client)
+        sid = _session(client)  # 자료 읽기는 모델을 부르므로 하루 집계에 들어감. 분석 단계만 따로 봄
+        n_day, n_recent = len(web._daily), len(web._recent_heavy)
         j = client.post(f"/api/sessions/{sid}/analyze", headers=h)
         assert j.status_code == 200 and j.json()["result"]["precomputed"]
-    assert not web._daily and not web._recent_heavy and not web._hits.get(("heavy", "203.0.113.50"))
+        assert (len(web._daily), len(web._recent_heavy)) == (n_day, n_recent)
+    assert not web._hits.get(("heavy", "203.0.113.50"))
     sid = _session(client)
+    n_day = len(web._daily)
     assert [client.post(f"/api/sessions/{sid}/analyze?fresh=1", headers=h).status_code for _ in range(1)] == [200]  # 새로 분석은 셈
-    assert len(web._daily) == 1
+    assert len(web._daily) == n_day + 1
 
