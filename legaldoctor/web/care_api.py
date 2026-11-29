@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel
 
 from legaldoctor import care
-from legaldoctor.web.app import CHECKUP_JOBS, _TOOLS_CSS, _svg, from_file, model, rate_limit, search_client, _clean_refs, UnsupportedFile
+from legaldoctor.web.app import CHECKUP_JOBS, PRINT_NOTE, PRINT_NOTE_CSS, _TOOLS_CSS, _svg, from_file, model, rate_limit, search_client, _clean_refs, UnsupportedFile
 
 router = APIRouter()
 ORDER = {"높음": 0, "중간": 1, "낮음": 2}
@@ -182,7 +182,7 @@ def _lessons(plan: dict[str, Any], text: str) -> list[dict[str, Any]]:
     return pool[:6]
 
 
-@router.post("/api/care/{token}/ask", dependencies=[rate_limit("light")])
+@router.post("/api/care/{token}/ask", dependencies=[rate_limit("light", paid=True)])
 async def care_ask(token: str, body: AskIn) -> dict[str, Any]:
     """실행 상담: 검진 근거와 교훈 안에서 답하고(Liner Model), 참고 자료를 함께 찾는다(Liner Search)"""
     from concurrent.futures import ThreadPoolExecutor
@@ -246,30 +246,115 @@ def care_export(token: str) -> Response:
                     headers={"Content-Disposition": f"attachment; filename=legaldoctor_care_{time.strftime('%Y%m%d')}.json"})
 
 
+IMPORT_MAX_BYTES = 1024 * 1024  # 내보낸 케어 파일은 보통 수십 KB
+LAW_URL = re.compile(r"https://(www\.)?law\.go\.kr/[^\s\"'<>]*")  # 근거 조문 링크는 국가법령정보센터 주소만
+WEB_URL = re.compile(r"https?://[^\s\"'<>]+")  # 참고 자료 링크는 http(s) 주소만
+RISKS = tuple(ORDER)
+
+
+class BadImport(ValueError):
+    pass
+
+
+def _s(v: Any, n: int) -> str:
+    if v is None:
+        return ""
+    if not isinstance(v, (str, int, float)) or isinstance(v, bool):
+        raise BadImport("글자가 와야 할 곳에 다른 값이 있음")
+    return str(v)[:n]
+
+
+def _risk_of(v: Any) -> str:
+    if v not in RISKS:
+        raise BadImport("위험도 값이 잘못됨")
+    return v
+
+
+def _url(v: Any, pat: re.Pattern) -> str:
+    u = _s(v, 500)
+    return u if pat.fullmatch(u) else ""
+
+
+def _dicts(v: Any, n: int) -> list[dict[str, Any]]:
+    if v is None:
+        return []
+    if not isinstance(v, list) or not all(isinstance(x, dict) for x in v):
+        raise BadImport("목록 형식이 잘못됨")
+    return v[:n]
+
+
+def _strs(v: Any, n: int, k: int) -> list[str]:
+    if v is None:
+        return []
+    if not isinstance(v, list):
+        raise BadImport("목록 형식이 잘못됨")
+    return [_s(x, n) for x in v[:k]]
+
+
+def _clean_import(d: Any, modules: dict[str, Any]) -> dict[str, Any]:
+    """내보낸 케어 파일에서 정해 둔 필드만 받아 길이를 자르고 값을 검사한다. 형식이 틀리면 BadImport"""
+    if not isinstance(d, dict) or d.get("module") not in modules:
+        raise BadImport("검진 종류가 없음")
+    m = modules[d["module"]]
+    items = []
+    for i in _dicts(d.get("items"), 30):
+        items.append({
+            "id": _s(i.get("id"), 40), "category": _s(i.get("category"), 80), "label": _s(i.get("label"), 200),
+            "quote": _s(i.get("quote"), 2000), "summary": _s(i.get("summary"), 1000),
+            "risk0": _risk_of(i.get("risk0", i.get("risk"))), "risk": _risk_of(i.get("risk")),
+            "verdict0": _s(i.get("verdict0", i.get("verdict")), 2000), "verdict": _s(i.get("verdict"), 2000), "action": _s(i.get("action"), 2000),
+            "laws": [{"law": _s(x.get("law"), 120), "locator": _s(x.get("locator"), 80), "point": _s(x.get("point"), 500),
+                      "quote": _s(x.get("quote"), 500), "url": _url(x.get("url"), LAW_URL)} for x in _dicts(i.get("laws"), 4)],
+        })
+    if not items or any(not i["id"] for i in items):
+        raise BadImport("검진 항목이 없음")
+    tasks = []
+    for t in _dicts(d.get("tasks"), 120):
+        tasks.append({
+            "id": _s(t.get("id"), 60), "item": _s(t.get("item"), 40), "title": _s(t.get("title"), 120), "done": _s(t.get("done"), 200),
+            "materials": _strs(t.get("materials"), 80, 5), "owner": "변호사 확인" if t.get("owner") == "변호사 확인" else "창업자",
+            "due": _s(t.get("due"), 10), "status": t.get("status") if t.get("status") in care.STATUSES else "todo", "note": _s(t.get("note"), 1000),
+        })
+    rechecks = [{"item": _s(r.get("item"), 40), "label": _s(r.get("label"), 200), "at": _s(r.get("at"), 20), "before": _risk_of(r.get("before")),
+                 "after": _risk_of(r.get("after")), "verdict": _s(r.get("verdict"), 2000), "quote": _s(r.get("quote"), 300)} for r in _dicts(d.get("rechecks"), 200)]
+    chat = []
+    for c in _dicts(d.get("chat"), 200):
+        chat.append({
+            "task": _s(c.get("task"), 60), "at": _s(c.get("at"), 20), "q": _s(c.get("q"), 800), "answer": _s(c.get("answer"), 4000),
+            "basis": _strs(c.get("basis"), 200, 12), "needs_lawyer": bool(c.get("needs_lawyer")), "reason": _s(c.get("reason"), 500),
+            "refs": [{"title": _s(r.get("title"), 160), "url": u, "host": _s(r.get("host"), 100), "date": _s(r.get("date"), 10), "desc": _s(r.get("desc"), 240)}
+                     for r in _dicts(c.get("refs"), 6) if (u := _url(r.get("url"), WEB_URL))],
+            "past": [{"q": _s(x.get("q"), 800), "a": _s(x.get("a"), 2000), "seed": bool(x.get("seed")), "lawyer": bool(x.get("lawyer"))} for x in _dicts(c.get("past"), 3)],
+        })
+    created = d.get("created")
+    now = time.time()
+    if not isinstance(created, (int, float)) or isinstance(created, bool) or not 0 < created <= now + 86400:
+        created = now
+    causes = [c for c in (d.get("causes") or []) if isinstance(c, int) and not isinstance(c, bool) and 1 <= c <= 28][:28] if isinstance(d.get("causes"), list) else []
+    return {"created": float(created), "source": _s(d.get("source"), 40), "program": d.get("program") if d.get("program") in care.PROGRAMS else "consult",
+            "module": m.key, "title": _s(d.get("title"), 100) or m.title, "causes": causes or list(m.causes),
+            "items": items, "tasks": tasks, "rechecks": rechecks, "chat": chat}
+
+
 @router.post("/api/care/import", dependencies=[rate_limit("light")])
 async def care_import(file: UploadFile = File(...)) -> dict[str, Any]:
-    """내보낸 케어 파일을 올리면 새 비밀 링크로 이어 본다"""
+    """내보낸 케어 파일을 올리면 새 비밀 링크로 이어 본다. 정해 둔 형식을 모두 통과한 뒤에만 저장한다"""
     import secrets
 
-    try:
-        d = json.loads((await file.read()).decode("utf-8"))
-        assert isinstance(d, dict) and isinstance(d.get("items"), list) and isinstance(d.get("tasks"), list) and d.get("module")
-    except Exception:  # noqa: BLE001
-        raise HTTPException(400, "리걸닥터 케어 파일이 아니에요")
     from legaldoctor.checkup import MODULES
 
-    if d["module"] not in MODULES:
-        raise HTTPException(400, "알 수 없는 검진 종류")
+    raw = await file.read(IMPORT_MAX_BYTES + 1)
+    if len(raw) > IMPORT_MAX_BYTES:
+        raise HTTPException(400, "케어 파일이 너무 커요(1MB까지)")
+    try:
+        clean = _clean_import(json.loads(raw.decode("utf-8")), MODULES)
+    except (ValueError, UnicodeDecodeError, AttributeError, TypeError):  # BadImport·JSON 오류 포함
+        raise HTTPException(400, "리걸닥터 케어 파일이 아니에요")
     now = time.time()
-    plan = {"token": secrets.token_urlsafe(18), "created": d.get("created", now), "expires": now + care.KEEP, "source": d.get("source", ""),
-            "program": d.get("program") if d.get("program") in care.PROGRAMS else "consult",
-            "module": d["module"], "title": str(d.get("title") or MODULES[d["module"]].title), "causes": d.get("causes") or list(MODULES[d["module"]].causes),
-            "items": d["items"][:30], "tasks": d["tasks"][:120], "rechecks": (d.get("rechecks") or [])[:200], "chat": (d.get("chat") or [])[:200]}
-    for t in plan["tasks"]:
-        if t.get("status") not in care.STATUSES:
-            t["status"] = "todo"
+    plan = {"token": secrets.token_urlsafe(18), "expires": now + care.KEEP, **clean}
+    view = _view(plan)  # 화면용 계산까지 통과한 뒤에 저장(실패하면 파일을 남기지 않음)
     care.save(plan)
-    return _view(plan)
+    return {**view, "updated": plan["updated"]}
 
 
 def _report_html(plan: dict[str, Any]) -> str:
@@ -301,10 +386,10 @@ def _report_html(plan: dict[str, Any]) -> str:
 def care_report(token: str) -> HTMLResponse:
     plan = _load(token)
     name = f"리걸닥터케어_경과보고서_{time.strftime('%Y%m%d')}"
-    tools = (f'<div class="ldtools"><button type="button" onclick="window.print()">{_svg("print")}<span>인쇄</span></button>'
+    tools = PRINT_NOTE + (f'<div class="ldtools"><button type="button" onclick="window.print()">{_svg("print")}<span>인쇄</span></button>'
              f'<button type="button" onclick="var t=document.title;document.title={json.dumps(name)};window.print();setTimeout(function(){{document.title=t}},1000)">{_svg("pdf")}<span>PDF</span></button>'
              f'<a href="report.doc" download="{name}.doc">{_svg("doc")}<span>DOC</span></a></div>')
-    return HTMLResponse(_report_html(plan).replace("</style>", _TOOLS_CSS + "</style>", 1).replace("<body>", "<body>" + tools, 1))
+    return HTMLResponse(_report_html(plan).replace("</style>", _TOOLS_CSS + PRINT_NOTE_CSS + "</style>", 1).replace("<body>", "<body>" + tools, 1))
 
 
 @router.get("/api/care/{token}/report.doc")

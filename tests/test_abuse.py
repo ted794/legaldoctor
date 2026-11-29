@@ -195,7 +195,7 @@ def test_alert_daily_steps_without_cap(clean, monkeypatch):
         _heavy(clean, f"192.0.2.{k % 3}")
     assert [k for _, k, _ in alert.SENT] == ["day:3"]  # 이어지는 요청은 같은 단계에서 한 번만
     msg = alert.SENT[0][2]
-    assert "분석·검진·케어가 3건" in msg and "이용한 IP 3곳" in msg and "하루 상한 꺼짐" in msg and "Liner 비용 약 $1" in msg
+    assert "유료 호출이 3건" in msg and "이용한 IP 3곳" in msg and "하루 상한 꺼짐" in msg and "Liner 비용 약 $1" in msg
     assert "192.0.2" not in msg  # IP 자체는 알림에 싣지 않음
     for k in range(5, 8):
         _heavy(clean, f"192.0.2.{k}")
