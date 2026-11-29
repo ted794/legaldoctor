@@ -147,6 +147,34 @@ def test_upload_limits(monkeypatch):
         from_file(png.getvalue(), "big.png")
 
 
+def test_huge_pdf_page_is_rendered_small(monkeypatch):
+    """쪽 크기만 터무니없이 큰 PDF도 그림으로 그릴 때는 긴 변이 MAX_IMAGE_SIDE를 넘지 않음"""
+    import pypdf
+    import pypdfium2 as pdfium
+
+    import legaldoctor.intake.materials as m
+
+    w = pypdf.PdfWriter()
+    w.add_blank_page(width=14400, height=14400)
+    w.add_blank_page(width=595, height=842)  # 보통 A4는 원래 배율 그대로
+    buf = io.BytesIO()
+    w.write(buf)
+
+    sides = []
+    orig = pdfium.PdfPage.render
+
+    def spy(self, *a, scale=1, **kw):
+        pw, ph = self.get_size()
+        sides.append(max(pw, ph) * scale)
+        assert max(pw, ph) * scale <= m.MAX_IMAGE_SIDE + 1, "큰 쪽을 원래 크기로 그리려 함"
+        return orig(self, *a, scale=scale, **kw)
+
+    monkeypatch.setattr(pdfium.PdfPage, "render", spy)
+    out = from_file(buf.getvalue(), "huge.pdf")
+    assert sum(1 for x in out if x.is_image) == 2
+    assert sides[1] == pytest.approx(842 * 1.4)
+
+
 def test_too_many_files(clean):
     sid = clean.post("/api/sessions").json()["id"]
     files = [("files", (f"{k}.txt", b"a", "text/plain")) for k in range(11)]

@@ -113,7 +113,10 @@ def _pdf(data: bytes, fname: str) -> list[Material]:
     # 글이 거의 없는 PDF(그림으로 만든 IR 자료 등)는 쪽 화면을 더 많이 본다
     few_text = sum(len(m.text or "") for m in out) < 300
     for i in range(min(len(pdf), MAX_PDF_PAGE_IMAGES_NO_TEXT if few_text else MAX_PDF_PAGE_IMAGES)):
-        img = pdf[i].render(scale=1.4).to_pil()
+        page = pdf[i]
+        # 쪽 크기만 크게 잡은 PDF를 원래 크기로 그리면 메모리를 몇 GB씩 씀. 어차피 긴 변을 MAX_IMAGE_SIDE로 줄이므로 처음부터 그 크기로 그림
+        scale = min(1.4, MAX_IMAGE_SIDE / max(*page.get_size(), 1))
+        img = page.render(scale=scale).to_pil()
         b64, mime = image_to_b64(img)
         out.append(Material(kind="image", name=f"{fname} {i + 1}쪽 화면", image_b64=b64, mime=mime))
     return out

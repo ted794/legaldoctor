@@ -13,6 +13,9 @@ EnvironmentFile=/srv/legaldoctor/.env
 ExecStart=/srv/legaldoctor/.venv/bin/uvicorn legaldoctor.web.app:app --host 127.0.0.1 --port 8100 --workers 1 --proxy-headers --no-server-header
 Restart=always
 RestartSec=3
+# 메모리를 다 쓰더라도 이 서비스만 다시 뜨고 같은 서버의 다른 서비스는 영향받지 않게
+MemoryHigh=1536M
+MemoryMax=2G
 # 기존 서비스와 격리
 NoNewPrivileges=true
 PrivateTmp=true
