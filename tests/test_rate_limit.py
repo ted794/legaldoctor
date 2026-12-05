@@ -201,3 +201,13 @@ def test_relevant_refs_keeps_only_on_topic_cases():
     ]
     out = _relevant_refs(refs, terms)
     assert [r["title"] for r in out] == ["대법원 2016. 1. 28. 선고 위약벌 감액 판결", "전속계약 해지 분쟁"]
+
+
+def test_tutorial_book_cover():
+    """사인 튜토리얼 팝업(사인 공용) 탭 줄 오른쪽에 책 표지가 실리고, 표지 파일이 실제로 나간다"""
+    c = TestClient(web.app)
+    h = c.get("/").text
+    tabs = h.split('<div class="ttabs">', 1)[1].split('<div id="tabA">', 1)[0]  # 팝업 탭 줄 오른쪽
+    assert 'class="cover" src="book-cover.jpg"' in tabs
+    r = c.get("/book-cover.jpg")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg" and r.content[:3] == b"\xff\xd8\xff"
