@@ -328,10 +328,10 @@ body.tool .logo svg{width:52px;height:52px}body.tool .logo h1{font-size:30px}bod
 #tut[hidden],#tutOv[hidden]{display:none}
 #tutOv{position:fixed;inset:0;background:rgba(15,17,20,.45);z-index:55}
 #tut .th{display:flex;align-items:flex-start;gap:12px;padding:16px 18px 12px;border-bottom:1px solid var(--line)}
-#tut .ttabs .cover{position:absolute;right:8px;top:2px;width:104px;height:auto;border-radius:3px;box-shadow:0 3px 10px rgba(0,0,0,.25);z-index:1}
-#tut #tabA>h4:first-child,#tut #tabA>table.dc{width:calc(100% - 128px)}
-#tut #tabB{min-height:150px;padding-right:128px}
-@media (max-width:520px){#tut .ttabs{align-items:flex-end}#tut .ttabs .ib{align-self:center}#tut .ttabs .cover{position:static;width:60px;margin:0 4px 8px auto}#tut #tabA>h4:first-child,#tut #tabA>table.dc{width:100%}#tut #tabB{min-height:0;padding-right:0}}
+#tut .ttabs .cover{position:absolute;right:8px;top:2px;width:208px;height:auto;border-radius:3px;box-shadow:0 3px 10px rgba(0,0,0,.25);z-index:1}
+#tut #tabA>h4:first-child,#tut #tabA>table.dc{width:calc(100% - 232px)}
+#tut #tabB{min-height:300px;padding-right:232px}
+@media (max-width:520px){#tut .ttabs{flex-wrap:wrap;align-items:center}#tut .ttabs .cover{position:static;order:-1;width:120px;margin:0 calc(100% - 120px) 10px 0}#tut #tabA>h4:first-child,#tut #tabA>table.dc{width:100%}#tut #tabB{min-height:0;padding-right:0}}
 #tut .th .n{font-size:30px;font-weight:900;color:var(--accent);line-height:1}
 #tut .th h3{margin:0;font-size:20px}
 #tut .th .m{color:var(--sub);font-size:13px}
