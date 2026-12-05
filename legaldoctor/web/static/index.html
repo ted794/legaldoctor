@@ -328,6 +328,8 @@ body.tool .logo svg{width:52px;height:52px}body.tool .logo h1{font-size:30px}bod
 #tut[hidden],#tutOv[hidden]{display:none}
 #tutOv{position:fixed;inset:0;background:rgba(15,17,20,.45);z-index:55}
 #tut .th{display:flex;align-items:flex-start;gap:12px;padding:16px 18px 12px;border-bottom:1px solid var(--line)}
+#tut .th .cover{width:56px;height:auto;flex:none;align-self:flex-start;border-radius:3px;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+@media (max-width:520px){#tut .th .cover{width:40px}}
 #tut .th .n{font-size:30px;font-weight:900;color:var(--accent);line-height:1}
 #tut .th h3{margin:0;font-size:20px}
 #tut .th .m{color:var(--sub);font-size:13px}
@@ -518,7 +520,7 @@ footer{max-width:1120px;margin:0 auto;padding:0 16px 30px;color:var(--sub);font-
 <div id="helpOv" hidden></div><div id="help" hidden role="dialog" aria-modal="true" aria-labelledby="helpT"><h3><span id="helpT"></span><button class="x" id="helpX" aria-label="닫기">×</button></h3><div class="hb" id="helpB"></div></div>
 <div id="tutOv" hidden></div>
 <div id="tut" hidden role="dialog" aria-modal="true" aria-labelledby="tutT">
-  <div class="th"><span class="n" id="tutN"></span><div><h3 id="tutT"></h3><div class="m" id="tutM"></div></div><button class="x" id="tutX" aria-label="닫기">×</button></div>
+  <div class="th"><img class="cover" src="book-cover.jpg" alt="「스타트업 부검보고서」 표지" title="「스타트업 부검보고서」"><span class="n" id="tutN"></span><div><h3 id="tutT"></h3><div class="m" id="tutM"></div></div><button class="x" id="tutX" aria-label="닫기">×</button></div>
   <div class="tb" id="tutB"></div>
   <div class="tf"><span class="note">교훈은 공개 자료에서 출처를 밝혀 인용 범위 안에서 요약함. 저작권은 각 저작자에게 있음</span><button class="btn ghost" id="tutC">닫기</button><button class="btn" id="tutGo">이 사인 검진하기</button></div>
 </div>
