@@ -309,6 +309,12 @@ def og_page_image(page: str) -> FileResponse:
     return FileResponse(STATIC / f"og-{page}.png", media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
 
 
+@app.api_route("/book-cover.jpg", methods=["GET", "HEAD"])
+def book_cover() -> FileResponse:
+    """사인 튜토리얼 팝업 머리에 싣는 「스타트업 부검보고서」 표지(웹용 축소본)"""
+    return FileResponse(STATIC / "book-cover.jpg", media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
+
+
 DEMO_BIZ_DIR = STATIC.parent.parent.parent / "data" / "demo_biz"
 
 
