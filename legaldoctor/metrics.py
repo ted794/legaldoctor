@@ -72,5 +72,42 @@ def summary(path: Path = PATH) -> str:
     return "\n".join(out)
 
 
+def daily(days: int, now: float | None = None, path: Path | None = None) -> list[dict[str, Any]]:
+    """최근 days일(오늘 포함, 한국 시간) 날짜·종류별 실행 요약: 건수, 평균·95% 소요, 호출·토큰·캐시 합계"""
+    from datetime import datetime, timedelta, timezone
+
+    kst = timezone(timedelta(hours=9))
+    now = time.time() if now is None else now
+    start = datetime.fromtimestamp(now, kst).replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=days - 1)
+    path = path or PATH
+    groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            try:
+                r = json.loads(line)
+                ts = time.mktime(time.strptime(r["at"], "%Y-%m-%dT%H:%M:%S"))  # 기록은 서버 지역 시간
+            except (ValueError, KeyError, TypeError):
+                continue
+            if ts < start.timestamp():
+                continue
+            d = datetime.fromtimestamp(ts, kst).strftime("%Y-%m-%d")
+            groups.setdefault((d, r.get("kind", "?")), []).append(r)
+    out = []
+    for (d, kind), rs in sorted(groups.items()):
+        secs = sorted(r.get("total_sec", 0) for r in rs)
+        row: dict[str, Any] = {
+            "date": d,
+            "kind": kind,
+            "n": len(rs),
+            "avg_sec": round(sum(secs) / len(secs), 1),
+            "p95_sec": secs[min(len(secs) - 1, int(len(secs) * 0.95))],
+            "halted": sum(1 for r in rs if r.get("halted")),
+        }
+        for k in ("model_calls", "search_calls", "prompt_tokens", "completion_tokens", "cache_model", "cache_search"):
+            row[k] = sum(int(r.get(k, 0) or 0) for r in rs)
+        out.append(row)
+    return out
+
+
 if __name__ == "__main__":
     print(summary())
