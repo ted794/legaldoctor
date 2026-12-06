@@ -166,12 +166,37 @@ def _client_ip(request: Request) -> str:
     return request.headers.get("x-real-ip") or (request.client.host if request.client else "-")
 
 
+# 기능별 이용 기록(legaldoctor.usage): 한도가 걸린 API의 함수 이름 → 기능 이름
+_FEATURE = {
+    "add_materials": "materials", "interview_step": "interview", "analyze": "analyze", "checkup": "checkup_new",
+    "checkup_run": "checkup_run", "cause_news": "news", "care_start": "care", "care_recheck": "care_recheck",
+    "care_ask": "care_ask", "care_import": "care_import",
+}
+
+
+def _record_usage(request: Request, ok: bool, feature: str | None = None) -> None:
+    from legaldoctor import usage
+
+    if feature is None:
+        fn = request.scope.get("endpoint")
+        feature = _FEATURE.get(getattr(fn, "__name__", ""), getattr(fn, "__name__", "other"))
+    usage.record(feature, _client_ip(request), ok)
+
+
 def rate_limit(kind: str, paid: bool = False):
     """kind: IP별 시간당 한도 종류. paid: Liner를 부르는 요청이면 True(heavy·care는 늘 True).
     paid 요청은 서버 전체 하루 상한(LD_HEAVY_PER_DAY)과 유료 호출 급증 알림에 함께 센다"""
     paid = paid or kind in ("heavy", "care")
 
     def dep(request: Request) -> None:
+        try:
+            _count(request)
+        except HTTPException:
+            _record_usage(request, ok=False)
+            raise
+        _record_usage(request, ok=True)
+
+    def _count(request: Request) -> None:
         now = time.time()
         key = (kind, _client_ip(request))
         with _rl_lock:
@@ -597,7 +622,8 @@ def info() -> dict[str, Any]:
 
 
 @app.post("/api/sessions")
-def create_session() -> dict[str, str]:
+def create_session(request: Request) -> dict[str, str]:
+    _record_usage(request, ok=True, feature="visit")  # 화면을 열 때마다 세션을 하나 만듦
     now = time.time()
     for k in [k for k, s in SESSIONS.items() if now - s.created > 6 * 3600]:
         SESSIONS.pop(k, None)  # 세션(입력 자료·결과물)은 메모리에 6시간만 둠
@@ -1256,3 +1282,8 @@ def checkup_doc(cid: str) -> Response:
 from legaldoctor.web.care_api import router as _care_router  # noqa: E402
 
 app.include_router(_care_router)
+
+# 운영자 집계 API(이너써클 SA가 서버 안에서 부름)
+from legaldoctor.web.admin import router as _admin_router  # noqa: E402
+
+app.include_router(_admin_router)
