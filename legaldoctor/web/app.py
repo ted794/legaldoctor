@@ -618,7 +618,9 @@ def cause_news(no: int) -> dict[str, Any]:
 @app.get("/api/info")
 def info() -> dict[str, Any]:
     """운영자 표시와 상단 메뉴. 값은 배포 서버의 .env(LD_OPERATOR, LD_CONTACT, LD_NAV)에서 읽어 저장소에 운영 정보를 남기지 않는다."""
-    return {"operator": os.getenv("LD_OPERATOR", ""), "contact": os.getenv("LD_CONTACT", ""), "nav": _nav()}
+    from legaldoctor.web import feedback
+
+    return {"operator": os.getenv("LD_OPERATOR", ""), "contact": os.getenv("LD_CONTACT", ""), "nav": _nav(), "feedback": feedback.configured()}
 
 
 @app.post("/api/sessions")
@@ -1287,3 +1289,8 @@ app.include_router(_care_router)
 from legaldoctor.web.admin import router as _admin_router  # noqa: E402
 
 app.include_router(_admin_router)
+
+# 이용자 피드백(홈 화면 피드백 버튼 → 운영자 전자우편)
+from legaldoctor.web.feedback import router as _feedback_router  # noqa: E402
+
+app.include_router(_feedback_router)
