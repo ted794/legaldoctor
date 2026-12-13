@@ -26,12 +26,13 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif}
 #suite{border-bottom:1px solid var(--line);background:var(--card)}
-#suite .in{max-width:1120px;margin:0 auto;padding:0 16px;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+#suite .in{max-width:1120px;margin:0 auto;padding:0 16px;display:flex;gap:4px}
+#suite .scr{flex:1;min-width:0;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
 #suite a,#suite span.it{flex:none;display:inline-flex;align-items:center;gap:6px;padding:10px 12px;font-size:13px;color:var(--sub);text-decoration:none;border-bottom:2px solid transparent;white-space:nowrap}
 #suite span.it.cur,#suite a.cur{color:var(--accent);font-weight:700;border-bottom-color:var(--accent)}
 #suite #suiteHome{cursor:pointer}
 body.frame #suite #suiteHome{color:var(--sub);font-weight:400;border-bottom-color:transparent}
-body.frame>*:not(#suite):not(#frameView):not([role=dialog]):not(script){display:none!important}
+body.frame>*:not(#suite):not(#frameView):not([role=dialog]):not(#fbOv):not(script){display:none!important}
 #frameView{display:none}
 body.frame #frameView{display:flex;flex-direction:column;height:calc(100vh - 42px)}
 #frameView .fbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;max-width:1120px;width:100%;margin:0 auto;padding:6px 16px;font-size:12.5px;color:var(--sub)}
@@ -384,10 +385,30 @@ body.tool .logo svg{width:52px;height:52px}body.tool .logo h1{font-size:30px}bod
 #notice.ok,#cvNotice.ok{border-color:var(--ok)}
 #notice button,#cvNotice button{float:right;border:0;background:transparent;color:var(--sub);cursor:pointer;font:inherit}
 footer{max-width:1120px;margin:0 auto;padding:0 16px 30px;color:var(--sub);font-size:13px}
+#suite .fbb{flex:none;align-self:center;margin-left:8px;font:inherit;font-size:12.5px;font-weight:600;color:var(--sub);background:transparent;border:1px solid var(--line);border-radius:999px;padding:3px 12px;cursor:pointer;white-space:nowrap}
+#suite .fbb:hover{color:var(--accent);border-color:var(--accent)}
+#suite .fbb[hidden]{display:none}
+#fbOv{position:fixed;inset:0;background:rgba(15,17,20,.45);z-index:90}
+#fb{position:fixed;inset:0;margin:auto;height:max-content;max-height:calc(100vh - 32px);overflow-y:auto;width:min(520px,calc(100% - 32px));background:var(--card);border-radius:16px;box-shadow:0 20px 50px rgba(0,0,0,.3);z-index:91;padding:18px}
+#fb[hidden],#fbOv[hidden]{display:none}
+#fb .ph{display:flex;align-items:flex-start;gap:10px;margin-bottom:10px}
+#fb h3{margin:0;font-size:18px}
+#fb .x{margin-left:auto;border:0;background:transparent;font-size:22px;color:var(--sub);cursor:pointer}
+#fb label.l{display:block;font-size:13px;font-weight:700;margin:12px 0 4px}
+#fb select{width:100%;border:1px solid var(--line);border-radius:10px;padding:9px 10px;font:inherit;background:var(--card);color:var(--ink)}
+#fb textarea{min-height:140px}
+#fb .cnt{text-align:right;font-size:12px;color:var(--sub);margin-top:2px}
+#fb .cnt.bad{color:var(--accent)}
+#fb .hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+#fb .msg{font-size:13px;margin-top:8px;min-height:1em}
+#fb .msg.err{color:var(--accent)}#fb .msg.ok{color:var(--ok)}
+#fb .row{justify-content:flex-end}
+#fb .auto{background:var(--chip);border-radius:10px;padding:8px 10px;font-size:12.5px;line-height:1.6;color:var(--ink)}
+#fb .auto b{color:var(--accent);margin-right:4px}#fb .auto span{color:var(--sub)}
 </style>
 </head>
 <body class="home">
-<nav id="suite" aria-label="확장 서비스"><div class="in"><span class="it cur" id="suiteHome" role="link" tabindex="0">스타트업 리걸닥터</span><span id="suiteX"></span><span class="pm" title="회원 가입 없이 누구나 써요. 공용 PC에서는 다른 사인으로 넘어갈 때 '지우고 넘어가기'를 골라 주세요">노네임 모드</span><button type="button" class="myb" id="myOpen">마이페이지</button></div></nav>
+<nav id="suite" aria-label="확장 서비스"><div class="in"><div class="scr"><span class="it cur" id="suiteHome" role="link" tabindex="0">스타트업 리걸닥터</span><span id="suiteX"></span></div><span class="pm" title="회원 가입 없이 누구나 써요. 공용 PC에서는 다른 사인으로 넘어갈 때 '지우고 넘어가기'를 골라 주세요">노네임 모드</span><button type="button" class="myb" id="myOpen">마이페이지</button><button type="button" class="fbb" id="fbOpen" hidden>피드백</button></div></nav>
 <section id="frameView" aria-label="연결 서비스"><div class="fbar"><button type="button" id="fvBack">← 스타트업 리걸닥터</button><span style="flex:1"></span><a id="fvNew" target="_blank" rel="noopener" title="화면이 비어 있거나 로그인이 막히면 새 탭에서 열어 주세요">새 탭에서 열기 ↗</a></div><span id="fvT" hidden></span><iframe id="fvF" title="연결 서비스" referrerpolicy="strict-origin-when-cross-origin"></iframe></section>
 <header>
   <a class="logo" href="./" aria-label="스타트업 리걸닥터 처음 화면" title="스타트업 리걸닥터">
@@ -533,6 +554,22 @@ footer{max-width:1120px;margin:0 auto;padding:0 16px 30px;color:var(--sub);font-
 <div class="pdone" id="progDone" hidden><a class="go" id="progGo" target="_blank" rel="noopener">검진결과표 보기</a><button class="see" id="progSee">검진항목 보기</button><button type="button" class="ib" data-h="done" aria-label="도움말">i</button></div>
 <button class="see carego" id="progCare" hidden style="margin-top:8px;width:100%;padding:10px;border:1px solid var(--accent);background:var(--accent-soft);color:var(--accent);border-radius:12px;font:inherit;font-weight:700;cursor:pointer">다음 단계: 리걸닥터 케어 프로그램 고르기 →</button>
 <button class="stop" id="progStop" hidden>중단</button></div>
+<div id="fbOv" hidden></div>
+<div id="fb" hidden role="dialog" aria-modal="true" aria-labelledby="fbT">
+  <div class="ph"><div><h3 id="fbT">피드백 보내기</h3><div class="hint">오류, 틀린 내용, 바라는 기능을 알려 주세요. 운영자가 직접 읽고 서비스를 고칩니다.</div></div><button type="button" class="x" id="fbX" aria-label="닫기">×</button></div>
+  <div class="auto" id="fbA"></div>
+  <form id="fbF" novalidate>
+    <label class="l" for="fbK">유형</label>
+    <select id="fbK" required><option value="">유형을 골라 주세요</option><option value="bug">오류 신고 · 화면이 멈추거나 결과가 나오지 않음</option><option value="content">검진·분석 내용 오류 · 법령이나 판단이 틀림</option><option value="idea">기능 제안</option><option value="ux">이용 불편 · 쓰기 어렵거나 헷갈림</option><option value="etc">기타</option></select>
+    <label class="l" for="fbM">자세한 내용</label>
+    <textarea id="fbM" maxlength="2000" required placeholder="어느 화면에서 무엇을 했을 때 어떤 일이 있었는지 적어 주세요. 내용 오류라면 사인 번호와 틀린 부분을 알려 주시면 빨리 고칠 수 있어요."></textarea>
+    <div class="cnt" id="fbC">0 / 2000자 (10자 이상)</div>
+    <div class="hp" aria-hidden="true"><label>웹사이트<input id="fbW" tabindex="-1" autocomplete="off"></label></div>
+    <p class="hint" id="fbP">이름, 연락처 같은 개인정보와 회사 기밀은 적지 말아 주세요. 보낸 내용은 운영자 전자우편으로만 전달되고 서버에는 저장하지 않으며, 답장은 드리지 않아요.</p>
+    <div class="msg" id="fbS" aria-live="polite"></div>
+    <div class="row"><button type="button" class="btn ghost" id="fbCancel">취소</button><button type="submit" class="btn" id="fbGo">보내기</button></div>
+  </form>
+</div>
 <footer><div id="disc"></div><div class="hint" style="margin-top:6px">올린 자료는 분석에만 쓰고 저장하지 않습니다. 분석을 위해 내용이 AI 모델 서비스(라이너)로 전송됩니다. <a href="terms" target="_blank">이용약관</a> · <a href="privacy" target="_blank">개인정보 처리방침</a> · 구태언 변호사가 개인으로 운영하는 무료 프로보노 서비스</div></footer>
 <script>
 const $=s=>document.querySelector(s);
@@ -580,7 +617,7 @@ function logSet(lines){$('#logl').innerHTML=lines.map(l=>`<div class="m"><span c
 function logAdd(text){const L=$('#logl');L.insertAdjacentHTML('beforeend',`<div class="m"><span class="tm">${fmt(Math.round((Date.now()-progT0)/1000))}</span>${esc(text)}</div>`);L.scrollTop=L.scrollHeight}
 function busy(on,text){if(on)showProg(text||'읽고 있어요',{fake:20});else hideProg()}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-function notice(kind,html){const n=document.body.classList.contains('care')?$('#cvNotice'):$('#notice');n.className=kind;n.style.display='block';n.innerHTML='<button aria-label="닫기" onclick="this.parentNode.style.display=\'none\'">닫기</button>'+html;n.scrollIntoView({block:'nearest',behavior:'smooth'})}
+function notice(kind,html){if(kind==='err'){FB_ERR={t:Date.now(),msg:new DOMParser().parseFromString(html,'text/html').body.textContent.replace(/\s+/g,' ').trim().slice(0,300)}}const n=document.body.classList.contains('care')?$('#cvNotice'):$('#notice');n.className=kind;n.style.display='block';n.innerHTML='<button aria-label="닫기" onclick="this.parentNode.style.display=\'none\'">닫기</button>'+html;n.scrollIntoView({block:'nearest',behavior:'smooth'})}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 // 바깥 주소 링크는 http(s)만 걸고, 그 밖의 주소(javascript: 등)는 링크 없이 글자로만 보임
 function safeUrl(u){u=String(u??'').trim();return /^https?:\/\//i.test(u)?u:''}
@@ -809,7 +846,45 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#help').hidden)
 const PROG={self:['셀프 케어','실행 계획과 실행 보드로 스스로 관리해요. 고친 자료를 올리면 재검진하고 경과 보고서를 만들어요'],
   consult:['상담 케어','셀프 케어에 실행 상담을 더해요. 과제마다 물으면 검진 근거 안에서 답하고 Liner Search로 참고 자료를 찾아요'],
   lawyer:['변호사 케어','상담 케어에 더해 변호사 확인이 필요한 과제를 경과 보고서와 함께 구태언 변호사에게 검토 요청해요']};
-let INFO={};fetch('api/info').then(r=>r.json()).then(i=>INFO=i).catch(()=>{});
+let INFO={};fetch('api/info').then(r=>r.json()).then(i=>{INFO=i;if(i.feedback)$('#fbOpen').hidden=false}).catch(()=>{});
+// ===== 피드백(유형 + 내용 → 운영자 전자우편) =====
+// 누른 화면과 직전 오류를 읽어 유형을 미리 고르고, 맥락을 메일에 함께 붙인다(이용자 입력 내용은 붙이지 않음)
+var FB_ERR=null;  // 최근 오류 안내 {t, msg}
+const FB_TIPS={bug:'무엇을 하다가 어떤 오류가 났는지 적어 주세요. 위에 자동으로 붙은 오류 문구는 고치거나 지워도 돼요.',
+  content:'어느 항목의 어떤 판단이나 법령·조문이 틀렸는지, 맞는 내용은 무엇인지 적어 주세요.',
+  idea:'있으면 좋겠는 기능이나 다뤄 줬으면 하는 사인·법 분야를 적어 주세요.',
+  ux:'어느 단계에서 무엇이 헷갈리거나 불편했는지 적어 주세요.',etc:'자유롭게 적어 주세요.'};
+function fbCtx(){const B=document.body.classList,txt=el=>el?(el.textContent||'').replace(/\s+/g,' ').trim():'';
+  const shown=id=>{const e=$(id);return !!(e&&e.offsetParent&&e.textContent.trim())};
+  let screen='홈 · 28개 사인',result=false;
+  if(B.contains('frame'))screen='연결 서비스 · '+txt($('#fvT'));
+  else if(B.contains('care')){screen='리걸닥터 케어';result=true}
+  else if(B.contains('my'))screen='마이페이지';
+  else if(B.contains('tool')){screen=[...$('#cur').childNodes].filter(n=>n.nodeName!=='BUTTON').map(txt).filter(Boolean).join(' · ')||'검진 화면';result=shown('#result')||shown('#ckResult')}
+  const err=FB_ERR&&Date.now()-FB_ERR.t<10*60e3?FB_ERR.msg:'';
+  const kind=err?'bug':result?'content':B.contains('tool')?'ux':'idea';
+  const why=err?'방금 오류 안내가 떠서':result?'검진·분석 결과를 보는 중이라':B.contains('tool')?'검진을 진행하는 중이라':'둘러보는 중이라';
+  return {screen:screen.slice(0,120),result,err,kind,why}}
+let FB_CTX=null;
+function fbTip(){$('#fbM').placeholder=FB_TIPS[$('#fbK').value]||FB_TIPS.etc}
+function fbOpen(){const c=FB_CTX=fbCtx();$('#fbS').textContent='';$('#fbS').className='msg';$('#fbGo').disabled=false;
+  if(INFO.contact)$('#fbP').textContent=`이름, 연락처 같은 개인정보와 회사 기밀은 적지 말아 주세요. 보낸 내용은 운영자 전자우편으로만 전달되고 서버에는 저장하지 않아요. 답장이 필요하면 ${INFO.contact}로 따로 연락해 주세요.`;
+  $('#fbA').innerHTML=`<b>지금 화면</b> ${esc(c.screen)}${c.result?' · 결과 보는 중':''}<br><b>추천 유형</b> ${esc($('#fbK').querySelector(`option[value="${c.kind}"]`).textContent.split(' · ')[0])} <span>(${c.why})</span>`;
+  $('#fbK').value=c.kind;fbTip();
+  if(c.err&&!$('#fbM').value.trim())$('#fbM').value=`[화면에 뜬 오류] ${c.err}\n\n`;fbCount();
+  $('#fbOv').hidden=false;$('#fb').hidden=false;const m=$('#fbM');m.focus();m.setSelectionRange(m.value.length,m.value.length)}
+function fbClose(){$('#fbOv').hidden=true;$('#fb').hidden=true;$('#fbOpen').focus()}
+function fbCount(){const n=$('#fbM').value.trim().length,c=$('#fbC');c.textContent=`${n} / 2000자 (10자 이상)`;c.classList.toggle('bad',n>0&&n<10)}
+$('#fbOpen').onclick=fbOpen;$('#fbX').onclick=fbClose;$('#fbCancel').onclick=fbClose;$('#fbOv').onclick=fbClose;$('#fbM').oninput=fbCount;$('#fbK').onchange=fbTip;
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#fb').hidden){e.stopImmediatePropagation();fbClose()}},true);
+$('#fbF').onsubmit=async e=>{e.preventDefault();const k=$('#fbK').value,m=$('#fbM').value.trim(),st=$('#fbS');
+  st.className='msg err';
+  if(!k){st.textContent='유형을 골라 주세요';$('#fbK').focus();return}
+  if(m.length<10){st.textContent='내용을 10자 이상 적어 주세요';$('#fbM').focus();return}
+  $('#fbGo').disabled=true;st.className='msg';st.textContent='보내는 중이에요';
+  try{await api('api/feedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:k,message:m,view:FB_CTX?FB_CTX.screen+(FB_CTX.result?' · 결과 보는 중':''):'',suggested:FB_CTX?FB_CTX.kind:'',website:$('#fbW').value})});
+    FB_ERR=null;st.className='msg ok';st.textContent='보냈어요. 소중한 의견 고맙습니다.';$('#fbK').value='';$('#fbM').value='';fbCount();setTimeout(()=>{if(!$('#fb').hidden)fbClose()},1800)}
+  catch(err){st.className='msg err';st.textContent=err.message;$('#fbGo').disabled=false}};
 function careChoices(cur){return Object.keys(PROG).map((k,n)=>`<button class="opt" data-p="${k}"><span class="k">${n+1}</span><span><b>${PROG[k][0]}${k==='consult'?'<small>추천</small>':''}${cur===k?'<small>지금 쓰는 중</small>':''}</b><span class="d">${PROG[k][1]}</span></span></button>`).join('')}
 function chooseCare(cid){taskShow('다음 단계: 리걸닥터 케어','검진 결과로 실행 계획을 만들고 이어 관리해요 · 모두 무료',
   `<p class="hint"><button type="button" class="ib" data-h="care_choose" aria-label="도움말">i</button> 1단계 검진은 끝났어요. 진단에서 멈추지 않고 변호사 권장조치를 실제로 실행하도록 2단계 케어 프로그램을 골라 주세요. 가입 없이 비밀 링크로 90일 보관하고 언제든 지울 수 있어요.</p>${careChoices()}`);
