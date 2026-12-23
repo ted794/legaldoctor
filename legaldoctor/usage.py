@@ -36,6 +36,7 @@ FEATURES = {
     "care_ask": "케어 상담",
     "news": "뉴스",
     "care_import": "케어 가져오기",
+    "feedback": "피드백",
 }
 _lock = threading.Lock()
 _salt: bytes | None = None
